@@ -1,5 +1,5 @@
-from src.models import Apartment, Bill, Parameters, Tenant, Transfer
-
+from src.models import Apartment, TenantSettlement,ApartmentSettlement,Bill, Parameters, Tenant, Transfer
+from typing import List
 
 class Manager:
     def __init__(self, parameters: Parameters):
@@ -23,3 +23,83 @@ class Manager:
             if tenant.apartment not in self.apartments:
                 return False
         return True
+    
+    def get_apartment_costs(self, apartment_key:str, year: int | None = None, month: int | None = None)->float:
+        if month is not None and (isinstance(month, bool) or not isinstance(month, int) or not (1 <= month <= 12)):
+            return None
+        if month is not None and year is None:
+            return None
+        if year is not None and(isinstance(year, bool) or not isinstance(year, int)):
+            return None
+
+        if apartment_key not in self.apartments:
+            return None
+        total = 0.0
+        for bill in self.bills:
+            if bill.apartment != apartment_key:
+                continue
+            if year is not None and bill.settlement_year != year:
+                continue
+            if month is not None and bill.settlement_month != month:
+                continue
+            total += bill.amount_pln
+
+        return float(total)
+
+    def create_apartment_settlement(self, apartment_key: str, year: int, month:int)->ApartmentSettlement | None:
+        if apartment_key not in self.apartments:
+            return None
+        if isinstance(month, bool) or not isinstance(month, int) or not (1 <= month <= 12):
+            return None
+        if isinstance(year, bool) or not isinstance(year, int):
+            return None
+
+        total_bills = self.get_apartment_costs(apartment_key,year,month)
+        if total_bills is None:
+            return None
+
+        total_rent = 0.0
+        total_transfers = 0.0
+        balance = total_transfers - total_bills
+        return ApartmentSettlement(
+            apartment=apartment_key,
+            month=month,
+            year=year,
+            total_rent_pln=float(total_rent),
+            total_bills_pln=float(total_bills),
+            total_due_pln=float(balance),
+        )
+
+    def create_tenant_settlements(self, apartment_settlement: ApartmentSettlement) -> list[TenantSettlement]:
+        apartment_tenants = [
+            (tenant_key, tenant)
+            for tenant_key, tenant in self.tenants.items()
+            if tenant.apartment == apartment_settlement.apartment
+        ]
+        if not apartment_tenants:
+            return []
+        
+        bills_share = float(apartment_settlement.total_bills_pln) / len(apartment_tenants)
+        settlements: List[TenantSettlement] = []
+
+        for tenant_key, tenant in apartment_tenants:
+            rent_pln = float(tenant.rent_pln)
+            total_due_pln = rent_pln + bills_share
+            balance_pln = -total_due_pln
+
+            settlements.append(
+                TenantSettlement(
+                    tenant = tenant_key,
+                    apartment_settlement=apartment_settlement.apartment,
+                    month=apartment_settlement.month,
+                    year=apartment_settlement.year,
+                    rent_pln=rent_pln,
+                    bills_pln=bills_share,
+                    total_due_pln=total_due_pln,
+                    balance_pln=balance_pln,
+                )
+            )
+
+        return settlements
+
+
